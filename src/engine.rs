@@ -283,6 +283,20 @@ where
         Ok(None)
     }
 
+    pub fn get_entry_bytes(&self, region_id: u64, log_idx: u64) -> Result<Option<Vec<u8>>> {
+        let _t = StopWatch::new(&*ENGINE_READ_ENTRY_DURATION_HISTOGRAM);
+        if let Some(memtable) = self.memtables.get(region_id) {
+            if let Some(idx) = memtable.read().get_entry(log_idx) {
+                ENGINE_READ_ENTRY_COUNT_HISTOGRAM.observe(1.0);
+                return Ok(Some(read_entry_bytes_from_file(
+                    self.pipe_log.as_ref(),
+                    &idx,
+                )?));
+            }
+        }
+        Ok(None)
+    }
+
     /// Purges expired logs files and returns a set of Raft group ids that need
     /// to be compacted.
     pub fn purge_expired_files(&self) -> Result<Vec<u64>> {
@@ -680,6 +694,10 @@ mod tests {
                     .get_entry(e.index)
                     .unwrap();
                 assert_eq!(&self.get_entry::<Entry>(rid, e.index).unwrap().unwrap(), e);
+                assert_eq!(
+                    self.get_entry_bytes(rid, e.index).unwrap().unwrap(),
+                    e.write_to_bytes().unwrap()
+                );
                 reader(e.index, entry_index.entries.unwrap().id.queue, &e.data);
             }
         }
